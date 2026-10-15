@@ -2,12 +2,14 @@
 # builds it for every platform, signs the updates with the
 # MYGO_UPDATER_PRIVATE_KEY secret, uploads everything to a draft release
 # and publishes it once every platform is there: installed apps find the
-# update in the latest release.
+# update in the latest release. Run by hand, it is a dry run: it tests and
+# builds, but uploads and publishes nothing.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -30,6 +32,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - name: The tag is the app's version
+        if: github.event_name == 'push'
         run: |
           version=$(sed -nE 's/^\s*version: "([^"]+)".*/\1/p' mygo.config.ts)
           if [ "v$version" != "$TAG" ]; then
@@ -48,6 +51,7 @@ jobs:
   # to make it.
   draft:
     needs: test
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -64,16 +68,19 @@ jobs:
 
   build:
     needs: draft
+    # A dry run has no draft to wait for.
+    if: ${{ !failure() && !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Disk images need macOS.
-          - os: macos-latest
+          # Disk images need macOS: GitHub's runner.
+          - runs-on: macos-latest
             platforms: darwin/universal
-          - os: ubuntu-latest
-            platforms: linux/amd64,linux/arm64,windows/amd64,windows/arm64
-    runs-on: ${{ matrix.os }}
+          # Linux and Windows, x64 only, on the self-hosted runner.
+          - runs-on: [self-hosted, Linux, X64]
+            platforms: linux/amd64,windows/amd64
+    runs-on: ${{ matrix.runs-on }}
     env:
       GH_TOKEN: ${{ github.token }}
       MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
@@ -85,19 +92,39 @@ jobs:
           go-version-file: go.mod
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
-      - name: NSIS, for the Windows installers
+      # The self-hosted runner keeps what it has; install only what is
+      # missing.
+      - name: NSIS, for the Windows installer
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y nsis
-      - name: Build and upload ${{ matrix.platforms }}
+        run: |
+          command -v makensis && exit 0
+          if command -v apt-get >/dev/null && sudo -n true 2>/dev/null; then
+            sudo apt-get update && sudo apt-get install -y nsis
+          else
+            echo "::error::makensis is missing and cannot be installed without sudo: install NSIS on the runner"
+            exit 1
+          fi
+      - name: GitHub CLI, for the upload
+        run: |
+          command -v gh && exit 0
+          tag=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/cli/cli/releases/latest | sed -nE 's/.*"tag_name": *"v([^"]+)".*/\1/p')
+          dir="$RUNNER_TEMP/gh"
+          mkdir -p "$dir"
+          curl -fsSL "https://github.com/cli/cli/releases/download/v$tag/gh_${tag}_linux_amd64.tar.gz" | tar xz -C "$dir" --strip-components=1
+          echo "$dir/bin" >> "$GITHUB_PATH"
+      - name: Build ${{ matrix.platforms }}
         run: |
           if [ -z "$MYGO_UPDATER_PRIVATE_KEY" ]; then
             echo "::error::The MYGO_UPDATER_PRIVATE_KEY secret is missing: updates would go unsigned"
             exit 1
           fi
-          bunx mygo build -platform "${{ matrix.platforms }}" -upload
+          upload=""
+          [ "$GITHUB_EVENT_NAME" = push ] && upload="-upload"
+          bunx mygo build -platform "${{ matrix.platforms }}" $upload
 
   publish:
     needs: build
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}

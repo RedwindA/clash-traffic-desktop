@@ -2,6 +2,15 @@
 
 每个版本的说明也会显示在应用的更新窗口中。
 
+## 0.1.4
+
+- **New look**: warm, low-contrast surfaces, a clay accent, pill-shaped switches and toggles, and gentle spring motion, in light and dark mode.
+  **全新界面**：暖色低对比的层次、陶土色强调色、胶囊形分段控件与开关、柔和的弹簧动效，浅色和深色模式均已适配。
+- **Sortable tables**: on Apps and Hosts, click a column header to sort by it, again to reverse; the order is remembered. Ascending shows the smallest of all, not only of the first 500.
+  **表格排序**：「应用」和「访问地址」页点击表头即可按该列排序，再点一次反向，排序方式会被记住；升序显示的是全部数据中最小的，而不只是前 500 条中的。
+- Updates now come from this fork's releases (RedwindA/clash-traffic-desktop), signed with its own key: install this version by hand once; later versions update themselves.
+  更新改为来自本仓库（RedwindA/clash-traffic-desktop）的 Release，并使用新的签名密钥：请手动安装一次本版本，之后的版本即可自动更新。
+
 ## 0.1.3
 
 - **Languages**: English, 简体中文, 繁體中文, 日本語, 한국어 and Русский. The app follows the system; choose another in Settings → This computer → Language. The menus, the tray and the messages follow too.

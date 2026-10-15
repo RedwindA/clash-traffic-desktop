@@ -1,0 +1,106 @@
+# Pushing a tag v<version> (the version of mygo.config.ts) tests the app,
+# builds it for every platform, signs the updates with the
+# MYGO_UPDATER_PRIVATE_KEY secret, uploads everything to a draft release
+# and publishes it once every platform is there: installed apps find the
+# update in the latest release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: The tag is the app's version
+        run: |
+          version=$(sed -nE 's/^\s*version: "([^"]+)".*/\1/p' mygo.config.ts)
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::The tag $TAG is not v$version, the version of mygo.config.ts"
+            exit 1
+          fi
+          grep -q "^## $version\$" CHANGELOG.md || { echo "::error::CHANGELOG.md has no \"## $version\" section"; exit 1; }
+      - run: go vet ./...
+      - run: go test ./...
+        env:
+          CGO_ENABLED: "0"
+      - run: bun run typecheck
+      - run: bun test tests/
+
+  # The draft is made once, before the builds, which would otherwise race
+  # to make it.
+  draft:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "The release $TAG exists"
+            exit 0
+          fi
+          version=${TAG#v}
+          awk -v h="## $version" '$0 == h {on = 1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --title "$TAG" --notes-file notes.md --verify-tag
+
+  build:
+    needs: draft
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Disk images need macOS.
+          - os: macos-latest
+            platforms: darwin/universal
+          - os: ubuntu-latest
+            platforms: linux/amd64,linux/arm64,windows/amd64,windows/arm64
+    runs-on: ${{ matrix.os }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: NSIS, for the Windows installers
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y nsis
+      - name: Build and upload ${{ matrix.platforms }}
+        run: |
+          if [ -z "$MYGO_UPDATER_PRIVATE_KEY" ]; then
+            echo "::error::The MYGO_UPDATER_PRIVATE_KEY secret is missing: updates would go unsigned"
+            exit 1
+          fi
+          bunx mygo build -platform "${{ matrix.platforms }}" -upload
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+      - run: gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'

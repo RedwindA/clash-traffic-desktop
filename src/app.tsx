@@ -13,6 +13,7 @@ import { DevicesPage } from "./pages/devices";
 import { SettingsPage } from "./pages/settings";
 import { RecordsPage } from "./pages/records";
 import { SubsPage } from "./pages/subs";
+import { Segmented } from "./components/segmented";
 
 export type PageId = "overview" | "apps" | "hosts" | "records" | "live" | "subs" | "devices" | "settings";
 
@@ -74,6 +75,9 @@ export function toQuery(f: Filters, extra: Partial<Query> = {}): { query: Query;
       route: f.route,
       sub: f.sub ?? "",
       noSub: f.sub === "",
+      sortList: "",
+      sort: "",
+      asc: false,
       ...extra,
     },
   };
@@ -99,19 +103,11 @@ function saveRoute(v: RouteFilter) {
 /** All traffic, only the proxied, or only the direct. */
 export function RouteSwitch({ value, onChange }: { value: RouteFilter; onChange: (v: RouteFilter) => void }) {
   const options: [RouteFilter, string][] = [
-    ["", "All traffic"],
-    ["proxy", "Proxy only"],
-    ["direct", "Direct only"],
+    ["", t("All traffic")],
+    ["proxy", t("Proxy only")],
+    ["direct", t("Direct only")],
   ];
-  return (
-    <div class="segmented" role="radiogroup" aria-label={t("Route")}>
-      {options.map(([v, label]) => (
-        <button type="button" key={v} role="radio" aria-checked={value === v} class={value === v ? "on" : ""} onClick={() => onChange(v)}>
-          {t(label)}
-        </button>
-      ))}
-    </div>
-  );
+  return <Segmented options={options} value={value} onChange={onChange} label={t("Route")} />;
 }
 
 /** The app's icon: Clash's cat, its eyes an up and a down arrow. */
@@ -120,9 +116,8 @@ function BrandMark() {
     <svg class="brand-mark" viewBox="0 0 100 100" aria-hidden="true">
       <defs>
         <linearGradient id="brand-gradient" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="45" y2="100">
-          <stop offset="0" stop-color="#ff7eb3" />
-          <stop offset="0.5" stop-color="#9b6bf2" />
-          <stop offset="1" stop-color="#3f82f0" />
+          <stop offset="0" stop-color="#e3896a" />
+          <stop offset="1" stop-color="#c15f3f" />
         </linearGradient>
       </defs>
       <rect width="100" height="100" rx="22" fill="url(#brand-gradient)" />
@@ -288,13 +283,7 @@ export function FilterBar({ filters, setFilters, children, hide = [] }: Pick<Pag
 
   return (
     <div class="filterbar">
-      <div class="segmented" role="radiogroup" aria-label={t("Time range")}>
-        {PRESETS.map((p) => (
-          <button type="button" key={p.id} role="radio" aria-checked={r.preset === p.id} class={r.preset === p.id ? "on" : ""} onClick={() => setPreset(p.id)}>
-            {t(p.label)}
-          </button>
-        ))}
-      </div>
+      <Segmented options={PRESETS.map((p) => [p.id, t(p.label)] as const)} value={r.preset} onChange={setPreset} label={t("Time range")} />
       {r.preset === "custom" && (
         <span class="dates">
           <input type="date" value={r.from} max={isoDate(Date.now())} onChange={(e) => setFilters({ range: { ...r, from: e.currentTarget.value } })} />

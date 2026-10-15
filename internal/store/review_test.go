@@ -170,6 +170,51 @@ func TestListTotals(t *testing.T) {
 	}
 }
 
+// The page's list is ordered by the column picked before the limit cuts
+// it; the other list keeps the order by total.
+func TestListSort(t *testing.T) {
+	s, _ := Open(t.TempDir(), DeviceInfo{ID: "a", Name: "A"})
+	h := hourOf(time.Now())
+	s.Add(Key{Hour: h, App: "X", Host: "b.com"}, "", Counter{Down: 10, Up: 90, Conns: 1})
+	s.Add(Key{Hour: h, App: "Y", Host: "a.com"}, "", Counter{Down: 50, Up: 5, Conns: 3})
+	s.Add(Key{Hour: h, App: "Z", Host: "C.com"}, "", Counter{Down: 1, Up: 1, Conns: 2})
+	names := func(items []Item) string {
+		var b strings.Builder
+		for _, it := range items {
+			b.WriteString(it.Name + " ")
+		}
+		return strings.TrimSpace(b.String())
+	}
+	base := Query{From: h * 1000, To: (h + 3600) * 1000, SortList: "hosts"}
+	cases := []struct {
+		sort  ListSort
+		asc   bool
+		limit int
+		want  string
+	}{
+		{SortTotal, false, 0, "b.com a.com C.com"},
+		{SortTotal, true, 0, "C.com a.com b.com"},
+		{SortName, true, 0, "a.com b.com C.com"},
+		{SortName, false, 0, "C.com b.com a.com"},
+		{SortDown, false, 0, "a.com b.com C.com"},
+		{SortUp, false, 0, "b.com a.com C.com"},
+		{SortConns, false, 0, "a.com C.com b.com"},
+		// The smallest of all, not of the largest few.
+		{SortTotal, true, 1, "C.com"},
+	}
+	for _, c := range cases {
+		q := base
+		q.Sort, q.Asc, q.Limit = c.sort, c.asc, c.limit
+		r := s.Query(q)
+		if got := names(r.Hosts); got != c.want {
+			t.Errorf("sort %q asc %v limit %d: %s, want %s", c.sort, c.asc, c.limit, got, c.want)
+		}
+		if c.limit == 0 && names(r.Apps) != "X Y Z" {
+			t.Errorf("sort %q asc %v: apps %s, want them by total", c.sort, c.asc, names(r.Apps))
+		}
+	}
+}
+
 // Copies arriving side by side end with the newest (review B3).
 func TestReplaceIfNewerConcurrently(t *testing.T) {
 	src := t.TempDir()

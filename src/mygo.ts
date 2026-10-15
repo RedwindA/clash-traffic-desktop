@@ -75,6 +75,8 @@ export interface Item {
 
 export type Kind = string;
 
+export type ListSort = string;
+
 export interface Live {
   t: number;
   upRate: number;
@@ -167,6 +169,9 @@ export interface Query {
   route: Route;
   sub: string;
   noSub: boolean;
+  sortList: string;
+  sort: ListSort;
+  asc: boolean;
 }
 
 /** RatePoint is the speed at a moment. */

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Card, type PageProps } from "../app";
+import { Segmented } from "../components/segmented";
 import { errorText } from "../lib/hooks";
 import { ago } from "../lib/format";
 import { takeChanged } from "../lib/form";
@@ -107,14 +108,15 @@ export function SettingsPage({ status, notify }: PageProps) {
           </button>
         </div>
         <Field label={t("Connect")}>
-          <div class="segmented">
-            <button type="button" class={form.clashMode === "auto" ? "on" : ""} onClick={() => set({ clashMode: "auto" })}>
-              {t("Find Clash Verge")}
-            </button>
-            <button type="button" class={form.clashMode === "manual" ? "on" : ""} onClick={() => set({ clashMode: "manual" })}>
-              {t("By hand")}
-            </button>
-          </div>
+          <Segmented
+            options={[
+              ["auto", t("Find Clash Verge")],
+              ["manual", t("By hand")],
+            ]}
+            value={form.clashMode}
+            onChange={(clashMode) => set({ clashMode })}
+            label={t("Connect")}
+          />
         </Field>
         {form.clashMode === "manual" ? (
           <>
@@ -194,19 +196,16 @@ export function SettingsPage({ status, notify }: PageProps) {
         </Toggle>
         <p class="muted small sub-head">{t("Other ways to sync (optional): for devices that are not online at the same time, exchange the data through a shared folder or WebDAV too.")}</p>
         <Field label={t("Sync with")}>
-          <div class="segmented">
-            {(
-              [
-                ["off", "Off"],
-                ["folder", "Shared folder"],
-                ["webdav", "WebDAV"],
-              ] as const
-            ).map(([k, label]) => (
-              <button type="button" key={k} class={form.syncKind === k ? "on" : ""} onClick={() => set({ syncKind: k })}>
-                {t(label)}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            options={[
+              ["off", t("Off")],
+              ["folder", t("Shared folder")],
+              ["webdav", "WebDAV"],
+            ]}
+            value={form.syncKind}
+            onChange={(syncKind) => set({ syncKind })}
+            label={t("Sync with")}
+          />
         </Field>
         {form.syncKind === "folder" && (
           <Field label={t("Folder")} hint={t("A folder of iCloud Drive, OneDrive, Dropbox, Syncthing or a network share: a ClashTraffic folder is made in it")}>

@@ -33,6 +33,54 @@ type Query struct {
 	Sub        string   `json:"sub"`    // only this subscription; "" for all
 	// NoSub, with Sub "", selects the traffic of no subscription: direct.
 	NoSub bool `json:"noSub"`
+	// SortList is the list Sort orders, "apps" or "hosts", before Limit
+	// cuts it; the others, and both with "", are by total, largest first.
+	SortList string `json:"sortList"`
+	// Sort is "name", "down", "up", "conns", or "" for the total; Asc puts
+	// the smallest, or A, first.
+	Sort ListSort `json:"sort"`
+	Asc  bool     `json:"asc"`
+}
+
+// ListSort is a column the lists of a report can be ordered by.
+type ListSort string
+
+const (
+	SortTotal ListSort = ""
+	SortName  ListSort = "name"
+	SortDown  ListSort = "down"
+	SortUp    ListSort = "up"
+	SortConns ListSort = "conns"
+)
+
+// itemLess orders a list by a column. Ties go by name, A first, so that a
+// list keeps its order between refreshes.
+func itemLess(a, b Item, by ListSort, asc bool) bool {
+	if by == SortName {
+		la, lb := strings.ToLower(a.Name), strings.ToLower(b.Name)
+		if la == lb {
+			la, lb = a.Name, b.Name
+		}
+		if asc {
+			return la < lb
+		}
+		return la > lb
+	}
+	var va, vb int64
+	switch by {
+	case SortDown:
+		va, vb = a.Down, b.Down
+	case SortUp:
+		va, vb = a.Up, b.Up
+	case SortConns:
+		va, vb = a.Conns, b.Conns
+	default:
+		va, vb = a.Up+a.Down, b.Up+b.Down
+	}
+	if va != vb {
+		return (va > vb) != asc
+	}
+	return a.Name < b.Name
 }
 
 // Route is where a connection went: through a proxy, directly, or nowhere.
@@ -354,7 +402,7 @@ func (s *Store) Query(q Query) *Report {
 	s.dmu.Unlock()
 
 	search := strings.ToLower(strings.TrimSpace(q.Search))
-	list := func(m map[string]*agg, filter bool, limit int) ([]Item, int) {
+	list := func(m map[string]*agg, filter bool, sorted bool, limit int) ([]Item, int) {
 		items := make([]Item, 0, len(m))
 		for name, a := range m {
 			if filter && search != "" && !Matches(name, search, q.SearchAlso) {
@@ -362,13 +410,11 @@ func (s *Store) Query(q Query) *Report {
 			}
 			items = append(items, Item{Name: name, Up: a.Up, Down: a.Down, Conns: a.Conns, Detail: a.detail})
 		}
-		sort.Slice(items, func(i, j int) bool {
-			ti, tj := items[i].Up+items[i].Down, items[j].Up+items[j].Down
-			if ti != tj {
-				return ti > tj
-			}
-			return items[i].Name < items[j].Name
-		})
+		by, asc := SortTotal, false
+		if sorted {
+			by, asc = q.Sort, q.Asc
+		}
+		sort.Slice(items, func(i, j int) bool { return itemLess(items[i], items[j], by, asc) })
 		n := len(items)
 		if limit > 0 && len(items) > limit {
 			items = items[:limit]
@@ -383,12 +429,12 @@ func (s *Store) Query(q Query) *Report {
 		return t
 	}
 	r.AppsTotal, r.HostsTotal, r.ChainsTotal, r.SubsTotal = sum(apps), sum(hosts), sum(chains), sum(subs)
-	r.Apps, r.AppCount = list(apps, true, limit)
-	r.Hosts, r.HostCount = list(hosts, true, limit)
-	r.Chains, _ = list(chains, false, limit)
+	r.Apps, r.AppCount = list(apps, true, q.SortList == "apps", limit)
+	r.Hosts, r.HostCount = list(hosts, true, q.SortList == "hosts", limit)
+	r.Chains, _ = list(chains, false, false, limit)
 	// Few enough to list whole.
-	r.Routes, _ = list(routes, false, len(routes))
-	r.Subs, _ = list(subs, false, len(subs))
+	r.Routes, _ = list(routes, false, false, len(routes))
+	r.Subs, _ = list(subs, false, false, len(subs))
 	for k, c := range subDevs {
 		r.SubDevices = append(r.SubDevices, SubDevice{Sub: k.Sub, Device: k.Device, Up: c.Up, Down: c.Down})
 	}

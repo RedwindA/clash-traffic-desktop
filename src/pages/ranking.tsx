@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
 import { Card, FilterBar, toQuery, type PageProps } from "../app";
 import { BarList, ColumnChart, Legend } from "../components/charts";
 import { chainLabel } from "./overview";
@@ -7,6 +8,45 @@ import { bytes, count, percent } from "../lib/format";
 import { t } from "../lib/i18n";
 import { nameLabel, searchAliases } from "../lib/names";
 import { Traffic } from "../mygo";
+
+type SortKey = "name" | "down" | "up" | "total" | "share" | "conns";
+interface Order {
+  by: SortKey;
+  asc: boolean;
+}
+const SORT_KEYS: SortKey[] = ["name", "down", "up", "total", "share", "conns"];
+const BY_TOTAL: Order = { by: "total", asc: false };
+
+// Each table remembers its order, as the route filter is remembered.
+function loadOrder(kind: string): Order {
+  try {
+    const o = JSON.parse(localStorage.getItem(`sort-${kind}`) ?? "null") as Order | null;
+    return o && SORT_KEYS.includes(o.by) && typeof o.asc === "boolean" ? o : BY_TOTAL;
+  } catch {
+    return BY_TOTAL;
+  }
+}
+
+function saveOrder(kind: string, o: Order) {
+  try {
+    localStorage.setItem(`sort-${kind}`, JSON.stringify(o));
+  } catch {}
+}
+
+/** A column heading that orders the table; again, the other way. */
+function SortTh({ k, order, onSort, num, children }: { k: SortKey; order: Order; onSort: (k: SortKey) => void; num?: boolean; children: ComponentChildren }) {
+  const on = order.by === k;
+  return (
+    <th class={num ? "num" : undefined} aria-sort={on ? (order.asc ? "ascending" : "descending") : "none"}>
+      <button type="button" class={`th-sort${on ? " on" : ""}`} onClick={() => onSort(k)}>
+        {children}
+        <svg class="sort-arrow" viewBox="0 0 10 10" aria-hidden="true">
+          <path d={on && order.asc ? "M2 6.5L5 3.5L8 6.5" : "M2 3.5L5 6.5L8 3.5"} />
+        </svg>
+      </button>
+    </th>
+  );
+}
 
 /** The table of applications, or of hosts, with what the picked one did. */
 export function Ranking({ kind, ...props }: PageProps & { kind: "apps" | "hosts" }) {
@@ -17,7 +57,23 @@ export function Ranking({ kind, ...props }: PageProps & { kind: "apps" | "hosts"
     const timer = setTimeout(() => setDebounced(search), 250);
     return () => clearTimeout(timer);
   }, [search]);
-  const { query, live } = toQuery(filters, { limit: 500, search: debounced, searchAlso: searchAliases(debounced) });
+  const [order, setOrder] = useState<Order>(() => loadOrder(kind));
+  // Names start from A; numbers from the largest.
+  const sortBy = (k: SortKey) => {
+    const next = order.by === k ? { by: k, asc: !order.asc } : { by: k, asc: k === "name" };
+    setOrder(next);
+    saveOrder(kind, next);
+  };
+  // The list is ordered before the limit cuts it: ascending shows the
+  // smallest of all, not of the largest 500.
+  const { query, live } = toQuery(filters, {
+    limit: 500,
+    search: debounced,
+    searchAlso: searchAliases(debounced),
+    sortList: kind,
+    sort: order.by === "total" || order.by === "share" ? "" : order.by,
+    asc: order.asc,
+  });
   const { report, loading, error } = useReport(query, live);
 
   const isApps = kind === "apps";
@@ -68,13 +124,25 @@ export function Ranking({ kind, ...props }: PageProps & { kind: "apps" | "hosts"
               <thead>
                 <tr>
                   <th class="rank">#</th>
-                  <th>{t(noun.column)}</th>
-                  <th class="num">{t("Download")}</th>
-                  <th class="num">{t("Upload")}</th>
-                  <th class="num">{t("Total")}</th>
+                  <SortTh k="name" order={order} onSort={sortBy}>
+                    {t(noun.column)}
+                  </SortTh>
+                  <SortTh k="down" order={order} onSort={sortBy} num>
+                    {t("Download")}
+                  </SortTh>
+                  <SortTh k="up" order={order} onSort={sortBy} num>
+                    {t("Upload")}
+                  </SortTh>
+                  <SortTh k="total" order={order} onSort={sortBy} num>
+                    {t("Total")}
+                  </SortTh>
                   <th class="bar-col" aria-label={t("Share, as a bar")} />
-                  <th class="num">{t("Share")}</th>
-                  <th class="num">{t("Connections")}</th>
+                  <SortTh k="share" order={order} onSort={sortBy} num>
+                    {t("Share")}
+                  </SortTh>
+                  <SortTh k="conns" order={order} onSort={sortBy} num>
+                    {t("Connections")}
+                  </SortTh>
                 </tr>
               </thead>
               <tbody>
